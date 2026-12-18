@@ -1,5 +1,5 @@
 ---
-description: Export the contacts of a single customer company from Topease CRM by company name. If the company has fewer than 5 contacts, first top them up via 联系人搜索 (fill) and then export. If the company is not in CRM, look it up in 外贸资讯宝 → 找客户: select the target country first via the top-left 全部国家 dropdown, search the exact name, and use only the 采购商 result tab (供应商/other tabs ignored); an exact name, or a similar name whose 企业概况 official website matches the target website, is accepted and added to CRM. Drives the browser here in the main session (no subagent), then imports and processes the exported contact spreadsheet in this session, and files the company into the 补全客户 curated folder. Use when the user gives a company name and asks to export its customers' contacts.
+description: Export the contacts of a single customer company from Topease CRM by company name. If the company has fewer than 5 contacts, first top them up via 联系人搜索 (fill) and then export. The country and website are resolved first from the mskit-mcp-trade workbench customer record (never guessed). If the company is not in CRM, look it up in 外贸资讯宝 → 找客户: select the workbench-resolved country first via the top-left 全部国家 dropdown, search the exact name, and use only the 采购商 result tab (供应商/other tabs ignored); an exact name, or a similar name whose 企业概况 official website matches the target website, is accepted and added to CRM. Drives the browser here in the main session (no subagent), then imports and processes the exported contact spreadsheet in this session, and files the company into the 补全客户 curated folder. Use when the user gives a company name and asks to export its customers' contacts.
 argument-hint: [公司名称]
 ---
 
@@ -17,8 +17,10 @@ Before any work, verify the user's own company profile via the workbench MCP (Ap
 
 - Require a company name. If `$ARGUMENTS` is empty, stop and ask the user which company to export.
 - Use the name as given; prefer an exact 客户公司 match. The search box also accepts 客户编号, 网址, 邮箱, 联系人 for disambiguation.
-- If the user also supplied the company's official website (公司网址), keep it as the **website match key** — it decides whether a similar-named candidate found outside CRM is the same company (Step 1b). Without it, similar names cannot be verified.
-- If the user also supplied the company's **country**, keep it as the **country selector** for the 找客户 search (Step 1b step 2) — select it before searching. Without it, leave 全部国家 and say so.
+- **Resolve the company from the mskit-mcp-trade workbench FIRST (in this session, before any browser work).** `query-customers` with `query` = the full company name (exclude `noIntent: true`, prefer exact company-name match) → get `indexCode` + two-letter `country` code; then `get-customer-by-id` with that `indexCode` → confirm `country` and read `website` (may be null).
+  - Map the two-letter `country` code to the country name the Topease selector expects (e.g. `AU` → `澳大利亚`, `IN` → `印度`) — this becomes the **country selector** for the 找客户 search (Step 1b step 2); it must be selected before searching. Keep `indexCode` for the later folder filing.
+  - The workbench `website` is the **website match key** (Step 1b) — it decides whether a similar-named candidate is the same company. If it is null, similar names cannot be verified.
+- **Never guess the country or website from the name/address.** If the company cannot be resolved in the workbench (no exact match, or MCP unavailable), stop and ask the user for country/website before touching 找客户. Do NOT take them from the user's prompt as a shortcut — the workbench record is the source of truth.
 
 ## Browser selection (drive here)
 
@@ -41,7 +43,7 @@ Supported: **Microsoft Edge** (default) and **Google Chrome**. Use the user's re
 
 ### Step 1b — Not in CRM: verify similar-named candidates by official website
 1. Top navigation: click 「外贸资讯宝」 → left sidebar 「找客户」.
-2. **Select country FIRST:** at the top-left of the search panel click 「全部国家」 → in the 「选择国家/地区」 modal use the top-right 「输入国家名称查找」 input to find and select the target country (e.g. `澳大利亚`, possibly under 大洋洲). Confirm the top-left label changed from 全部国家 to the chosen country. If the country is unknown, leave 全部国家 and say so — do not guess.
+2. **Select country FIRST (upon entering this panel):** at the top-left of the search panel click 「全部国家」 → in the 「选择国家/地区」 modal use the top-right 「输入国家名称查找」 input to find and select the target country — the one resolved from the mskit-mcp-trade workbench in "Resolve the company argument" (e.g. `澳大利亚`, possibly under 大洋洲). Confirm the top-left label changed from 全部国家 to the chosen country before doing anything else. Never guess a country; if the workbench gave none, ask the user rather than proceeding.
 3. In the right-side 「公司名称」 box type the **full company name as ONE verbatim string — do NOT tokenize/split it into words, do NOT search word fragments, do NOT shorten to a partial keyword** — then click 「查询」. Splitting the name is what surfaces unrelated lookalikes.
 4. **Buyer tab only:** the result area has tabs 采购商 / 供应商 / 从中国采购 / 二级采购商 / 商业企业 / 社交媒体企业 / 海外展会企业 / 广交会采购商 / KYC报告. Click and stay on **「采购商」** — only its list is in scope; 供应商/other tabs are ignored. This is the TAB, not the row tags (a row may show both 采购商 and 供应商 tags).
 5. **Exact-name match in the 采购商 tab** → click 「加入CRM」 on that row, wait for the added confirmation, then return to CRM → 线索列表, search again, and continue from Step 2.

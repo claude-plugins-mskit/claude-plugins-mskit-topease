@@ -1,6 +1,6 @@
 ---
 name: mskit-topease-search-contact
-description: Find and retrieve customer contacts from Topease CRM for one or many companies. Use when the user asks for the contacts of a customer, wants to look up/fill/export contacts by company name, or wants a contact list from Topease. This skill is the orchestrator — it parses the company list, gates the plan on confirmation, delegates browser work (CRM membership check, contact fill, export) to the mskit-topease-contact-worker subagent in an isolated context, then imports the exported spreadsheet into the main session for processing.
+description: Find and retrieve customer contacts from Topease CRM for one or many companies. Use when the user asks for the contacts of a customer, wants to look up/fill/export contacts by company name, or wants a contact list from Topease. This skill is the orchestrator — it first resolves each company's record from the mskit-mcp-trade workbench (country, website), then parses the list, gates the plan on confirmation, delegates browser work (CRM membership check, country selection, contact fill, export) to the mskit-topease-contact-worker subagent in an isolated context, then imports the exported spreadsheet into the main session for processing.
 ---
 
 # Customer Contact Lookup (orchestrator)
@@ -21,6 +21,16 @@ Customers fall into two groups, and the flow depends on which one a company is i
 
 The worker decides membership by searching the company name in 线索列表 — the same search used by the state skill. Do not assume membership either way.
 
+## Customer info comes from the workbench (mskit-mcp-trade) — hard gate
+
+**The country is NOT guessed by the worker and NOT taken from the user's prompt.** This session must resolve every company against the **mskit-mcp-trade** workbench FIRST, and pass the resulting `country` / `website` / `indexCode` to the worker. The worker, upon entering 外贸资讯宝 → 找客户, selects that country **before** typing the name (top-left 全部国家 dropdown → 输入国家名称查找). Its job is browser-only; it has no workbench lookup.
+
+Resolution steps (in THIS session, before Phase 1 delegation):
+1. `query-customers` with `query` = the full company name (verbatim). Exclude `noIntent: true` entries. Prefer an exact company-name match; the result gives `indexCode`, `country` (two-letter code like `IN`/`AU`), `city`, `state`.
+2. `get-customer-by-id` with that `indexCode` for the full profile: confirm `country` and read `website`.
+3. Map the two-letter `country` code to the country name the Topease selector expects (e.g. `AU` → `澳大利亚`, `IN` → `印度`, `PT` → `葡萄牙`) and pass it as `country` in the worker record. Pass `website` too (it may be null — say so if missing). Keep `indexCode` for the later folder filing.
+4. If the company cannot be resolved in the workbench (no exact match, or MCP unavailable), **do not let the worker guess a country**: set `country: null`, note it in the plan, and ask the user for the country/website before the 找客户 step. The worker leaves 全部国家 unchanged when `country` is absent.
+
 ## Browser choice (passed to the worker, not driven here)
 
 Derive the browser from the user's request: `edge` (default) or `chrome`. If explicitly named, pass it; otherwise pass `null` (worker defaults to Edge). Do not open or inspect a browser in this context — the worker reuses a signed-in tab, launches with code if needed, and falls back per its rules. It reports which browser it used.
@@ -30,13 +40,14 @@ Derive the browser from the user's request: `edge` (default) or `chrome`. If exp
 1. **No browser work here.** Never navigate, click, screenshot, or read a Topease page in this context — delegate to the worker.
 2. **Confirm before writes.** Adding a company to CRM and 填充联系人 modify CRM data. Present the plan and get **explicit confirmation** before the write phase — this includes any fill triggered by a company having fewer than 5 contacts. A pure lookup/export plan (no top-up) can proceed on the user's original request without a second confirmation.
 3. **Batch many records per call.** Pass all companies in one worker call (split into ~10-record batches only for very large lists). Never spawn one subagent per company.
+3a. **Resolve workbench info first.** Every worker record must carry the `country` (country name, mapped from the workbench two-letter code), `website`, and `indexCode` obtained from mskit-mcp-trade above. Never ask the worker to infer a country; never pass the raw two-letter code as the country name.
 4. **The export file comes back to THIS session.** The worker reports the downloaded file path; import it here (read the spreadsheet with the sheet tooling / spreadsheet MCP) and process it for the user.
 5. **Honest reconciliation.** Use the worker's returned JSON verbatim; a company without a real export path is never reported as exported.
 6. **`not-found` → THIS session adds it to the workbench 「无法补全」 folder.** The worker never touches workbench folders; never relax a company name or add a lookalike company to CRM to avoid a `not-found`. A similar name is acceptable only when its 企业概况 official website matches the target `website`. Resolve the customer's workbench 索引号 (query-customers by company name), then add to folder `无法补全` (folderId 16) via `add-customers-to-folder` — idempotent, safe to retry. Do this in Phase 5; tell the user which companies were filed there.
 
 ## Input
 
-- **One or many company names** (list, spreadsheet, or pasted text). 公司网址 (`website`) is **strongly recommended**: when a company is missing from CRM, it is the decisive check for accepting a similar-named candidate found in 外贸资讯宝 (its 企业概况 官网 must match). Without it, similar names cannot be verified and the company will be reported `not-found`. Optional `country` per record drives the 找客户 country selector — select it before searching; without it, 全部国家 is left unchanged.
+- **One or many company names** (list, spreadsheet, or pasted text). For each, THIS session resolves `country` / `website` / `indexCode` from the **mskit-mcp-trade** workbench (see "Customer info comes from the workbench" above) and attaches them to the worker record. `country` (mapped to the country name) drives the 找客户 country selector and MUST be selected before searching; `website` is the decisive check for accepting a similar-named candidate (its 企业概况 官网 must match). If the workbench has no website, similar names cannot be verified → report `not-found`; if it has no country, ask the user rather than letting the worker guess.
 - **Intent** per company: `lookup` (default — find & count & export existing contacts, read-only) or `fill` (find, and if contacts are **fewer than 5**, top them up via 联系人搜索 before exporting). The top-up threshold defaults to 5 and is passed to the worker as `minContacts`. If the user just says "find contacts", infer `fill` so sparse companies are not silently skipped — but reflect this in the plan shown for confirmation.
 
 ## Working directory
@@ -47,6 +58,7 @@ Derive the browser from the user's request: `edge` (default) or `chrome`. If exp
 
 ```
 Phase 0  Profile gate (here)
+Phase 0b Resolve each company in mskit-mcp-trade → country (name) + website + indexCode (here)
 Phase 1  Parse & normalize the company list (here)
 Phase 2  Delegate LOOKUP to worker → CRM membership + contact status per company
 Phase 3  Build plan → show → confirm if writes are needed (here)
@@ -56,7 +68,10 @@ Phase 5  Import spreadsheets + file `not-found` companies into 「无法补全�
 
 ### Phase 1 — Parse the list
 
-Normalize/dedup company names, attach any 公司网址, present the count and first rows. Keep each company name as a **full verbatim string — never tokenize/split into words** (the worker types it whole into every search box). Resolve browser value (`edge`/`chrome`/null) and intent (`lookup`/`fill`). Do not touch Topease yet.
+Normalize/dedup company names, attach the workbench-resolved `country` / `website` / `indexCode` from Phase 0b, present the count and first rows. Keep each company name as a **full verbatim string — never tokenize/split into words** (the worker types it whole into every search box). Resolve browser value (`edge`/`chrome`/null) and intent (`lookup`/`fill`). Do not touch Topease yet.
+
+### Phase 0b — Resolve workbench info (in THIS session, via mskit-mcp-trade)
+Run the resolution steps in "Customer info comes from the workbench" above for every company BEFORE Phase 1. Output per company: `{company, country: <country name>, website, indexCode}`. If country is missing/unresolvable, stop that company and ask the user — the worker must never enter 找客户 without a country from the workbench.
 
 ### Phase 2 — Delegate lookup (read-only)
 
