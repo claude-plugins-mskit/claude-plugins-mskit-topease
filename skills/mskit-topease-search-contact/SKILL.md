@@ -15,7 +15,7 @@ Before any work, verify the user's own company profile via the workbench MCP (Ap
 
 Customers fall into two groups, and the flow depends on which one a company is in:
 
-1. **Already in Topease CRM** — go straight to viewing/exporting its contacts (and filling them if empty).
+1. **Already in Topease CRM** — go straight to viewing/exporting its contacts. If it has **fewer than 10 contacts**, run 联系人搜索 to top them up before exporting (in `fill` mode).
 2. **Not in Topease CRM** — first add it to CRM from 外贸资讯宝 → 找客户, then follow the already-in-CRM flow.
 3. **Not in Topease at all** (`not-found`) — the company exists in neither CRM 线索列表 nor 外贸资讯宝/找客户 (no exact-name match). The worker **hard-stops** on these (no relaxed keywords, no lookalike companies added). **THIS session — not the worker — adds them to the workbench 「无法补全」 folder via MCP.** No contact export is possible for them.
 
@@ -28,7 +28,7 @@ Derive the browser from the user's request: `edge` (default) or `chrome`. If exp
 ## Hard Rules (orchestrator)
 
 1. **No browser work here.** Never navigate, click, screenshot, or read a Topease page in this context — delegate to the worker.
-2. **Confirm before writes.** Adding a company to CRM and 填充联系人 modify CRM data. Present the plan and get **explicit confirmation** before the write phase. A pure lookup/export plan can proceed on the user's original request without a second confirmation.
+2. **Confirm before writes.** Adding a company to CRM and 填充联系人 modify CRM data. Present the plan and get **explicit confirmation** before the write phase — this includes any fill triggered by a company having fewer than 10 contacts. A pure lookup/export plan (no top-up) can proceed on the user's original request without a second confirmation.
 3. **Batch many records per call.** Pass all companies in one worker call (split into ~10-record batches only for very large lists). Never spawn one subagent per company.
 4. **The export file comes back to THIS session.** The worker reports the downloaded file path; import it here (read the spreadsheet with the sheet tooling / spreadsheet MCP) and process it for the user.
 5. **Honest reconciliation.** Use the worker's returned JSON verbatim; a company without a real export path is never reported as exported.
@@ -37,7 +37,7 @@ Derive the browser from the user's request: `edge` (default) or `chrome`. If exp
 ## Input
 
 - **One or many company names** (list, spreadsheet, or pasted text). Optional: 公司网址 for disambiguation.
-- **Intent** per company: `lookup` (default — find & export existing contacts) or `fill` (also fill contacts when the company has none). If the user just says "find contacts", infer `fill` so empty companies are not silently skipped — but reflect this in the plan shown for confirmation.
+- **Intent** per company: `lookup` (default — find & count & export existing contacts, read-only) or `fill` (find, and if contacts are **fewer than 10**, top them up via 联系人搜索 before exporting). The top-up threshold defaults to 10 and is passed to the worker as `minContacts`. If the user just says "find contacts", infer `fill` so sparse companies are not silently skipped — but reflect this in the plan shown for confirmation.
 
 ## Working directory
 
@@ -65,20 +65,21 @@ Spawn **`mskit-topease:mskit-topease-contact-worker`** with `task: lookup`:
 ```json
 {
   "browser": null,
+  "minContacts": 10,
   "records": [
     {"company": "MARK CLASSIC INC", "website": "https://tcreek.com/", "task": "lookup"}
   ]
 }
 ```
 
-The worker searches each company in 线索列表, reports whether it is already in CRM (`inCrm`), whether contacts exist (`outcome` incl. `no-contacts`), and can export contacts that already exist. This phase does **not** add companies or fill contacts. Use its output to classify each company into: already-in-CRM-with-contacts / already-in-CRM-empty / not-in-CRM / undecided.
+The worker searches each company in 线索列表, reports whether it is already in CRM (`inCrm`), the contact count, and `needsTopUp` (true when count < 10 / `minContacts`). It can export contacts that already exist. This phase is **read-only** — it does NOT add companies or fill contacts. Use its output to classify each company into: already-in-CRM-enough (>=10) / already-in-CRM-sparse (<10, needs top-up) / already-in-CRM-empty (0) / not-in-CRM / undecided.
 
 ### Phase 3 — Plan and confirm
 
 Show a per-company plan derived from Phase 2:
 
-- already-in-CRM + contacts → export only (no write)
-- already-in-CRM + no contacts → 联系人搜索 → 填充联系人 → 填充并退出 → export (write: filling)
+- already-in-CRM + contacts >= 10 → export only (no write)
+- already-in-CRM + contacts < 10 (incl. 0) → 联系人搜索 → 填充联系人 → 填充并退出 → export (write: filling to top up to 10+)
 - not-in-CRM → 外贸资讯宝 → 找客户 → 加入CRM → then the above (write: adding + maybe filling)
 - not-found → no contact work possible; will be filed into the workbench 「无法补全」 folder in Phase 5 (write: workbench folder only, no browser)
 - undecided → skip and report
@@ -92,20 +93,21 @@ Spawn the same worker again with the resolved tasks:
 ```json
 {
   "browser": null,
+  "minContacts": 10,
   "records": [
     {"company": "ACME LTD", "task": "fill"}
   ]
 }
 ```
 
-Pass only the companies and actions from the confirmed plan. For very large lists, split into batches of ~10 and run sequentially, reporting progress. The worker returns per-company `{company, inCrm, outcome, source, contactCount, exportFile, detail, screenshot}`. Relay which browser it used. If the worker fails entirely (no browser / logged out), stop and tell the user — do not attempt browser work here.
+Pass only the companies and actions from the confirmed plan. For very large lists, split into batches of ~10 and run sequentially, reporting progress. The worker returns per-company `{company, inCrm, outcome, source, contactCount, needsTopUp, exportFile, detail, screenshot}`. A company that came back from Phase 2 with `needsTopUp: true` must be sent with `task: fill` here. Relay which browser it used. If the worker fails entirely (no browser / logged out), stop and tell the user — do not attempt browser work here.
 
 ### Phase 5 — Import and process the spreadsheet
 
 For each worker result with an `exportFile` path:
 
 1. Read the spreadsheet in THIS session using the available sheet tool / spreadsheet MCP (path is an absolute local file path, possibly on Windows e.g. `C:/Users/<user>/Downloads/<file>.xlsx`).
-2. Present the contacts to the user: company, contact count, and a table of name / title / email / phone / social / location as available.
+2. Present the contacts to the user: company, contact count, and a table of name / title / email / phone / social / location as available. For topped-up companies, state the before → after contact count so the fill is transparent.
 3. Combine across companies into one consolidated view when the user asked for a combined list; deduplicate by email where sensible and say so.
 4. Honestly list companies with `no-contacts`, `not-found`, `undecided`, or `failed` (include screenshot paths) — never fill gaps with invented data.
 
@@ -122,5 +124,5 @@ Then reconcile: input companies N → in CRM K → exported E → filled F → a
 
 ## Notes
 
-- The worker owns the exact UI paths (线索列表 search → 更多/查看 → 联系人信息, 联系人搜索/填充联系人/填充并退出, 外贸资讯宝/找客户/加入CRM), the export handling, and screenshots — keep this orchestrator free of those details.
+- The worker owns the exact UI paths (线索列表 search → 更多/查看 → 联系人信息, 联系人搜索/填充联系人/填充并退出, 外贸资讯宝/找客户/加入CRM), the top-up threshold check (fewer than 10 contacts → fill), the export handling, and screenshots — keep this orchestrator free of those details.
 - If the worker is unavailable, tell the user the plugin's agent must be installed; do not fall back to driving the browser here.
