@@ -16,8 +16,8 @@ Before any work, verify the user's own company profile via the workbench MCP (Ap
 Customers fall into two groups, and the flow depends on which one a company is in:
 
 1. **Already in Topease CRM** — go straight to viewing/exporting its contacts. If it has **fewer than 5 contacts**, run 联系人搜索 to top them up before exporting (in `fill` mode).
-2. **Not in Topease CRM** — first add it to CRM from 外贸资讯宝 → 找客户. **Do not discard similar-named candidates outright**: the worker opens each candidate's 公司详情 → 企业概况 and compares its official website with the supplied `website`. An exact name OR a matching official website (normalized: lowercase, strip scheme/`www.`/trailing slash) qualifies as the same company; only then follow the already-in-CRM flow. Add at most one company per record.
-3. **Not in Topease at all** (`not-found`) — neither CRM 线索列表 nor 外贸资讯宝/找客户 has an exact-name match, and no similar-name candidate's 企业概况 website matches the target `website`. The worker **hard-stops** on these (no relaxed keywords, no lookalike companies added). **THIS session — not the worker — adds them to the workbench 「无法补全」 folder via MCP.** No contact export is possible for them.
+2. **Not in Topease CRM** — first add it to CRM from 外贸资讯宝 → 找客户, considering **only 采购商-tagged rows** (供应商 rows are ignored). **Do not discard similar-named 采购商 candidates outright**: the worker opens each candidate's 公司详情 → 企业概况 and compares its official website with the supplied `website`. An exact name OR a matching official website (normalized: lowercase, strip scheme/`www.`/trailing slash) qualifies as the same company; only then follow the already-in-CRM flow. Add at most one company per record.
+3. **Not in Topease at all** (`not-found`) — neither CRM 线索列表 nor 外贸资讯宝/找客户 (采购商 rows only) has an exact-name match, and no similar-name 采购商's 企业概况 website matches the target `website`. The worker **hard-stops** on these (no relaxed keywords, no lookalike companies added). **THIS session — not the worker — adds them to the workbench 「无法补全」 folder via MCP.** No contact export is possible for them.
 
 The worker decides membership by searching the company name in 线索列表 — the same search used by the state skill. Do not assume membership either way.
 
@@ -80,7 +80,7 @@ Show a per-company plan derived from Phase 2:
 
 - already-in-CRM + contacts >= 5 → export only (no write)
 - already-in-CRM + contacts < 5 (incl. 0) → 联系人搜索 → 填充联系人 → 填充并退出 → export (write: filling to top up to 5+)
-- not-in-CRM → 外贸资讯宝 → 找客户 → exact-name match, or a similar name whose 企业概况 官网 matches the target website → 加入CRM → then the above (write: adding + maybe filling). Report which candidate was accepted and how it was matched.
+- not-in-CRM → 外贸资讯宝 → 找客户 (采购商 rows only) → exact-name match, or a similar 采购商 whose 企业概况 官网 matches the target website → 加入CRM → then the above (write: adding + maybe filling). Report which candidate was accepted and how it was matched.
 - not-found → no contact work possible; will be filed into the workbench 「无法补全」 folder in Phase 5 (write: workbench folder only, no browser)
 - undecided → skip and report
 
@@ -133,5 +133,5 @@ Then reconcile: input companies N → in CRM K → exported E → filled F → a
 
 ## Notes
 
-- The worker owns the exact UI paths (线索列表 search → 更多/查看 → 联系人信息, 联系人搜索/填充联系人/填充并退出, 外贸资讯宝/找客户 → click a similar-named candidate → 企业概况 → compare 官网 → 加入CRM), the top-up threshold check (fewer than 5 contacts → fill), the export handling, and screenshots — keep this orchestrator free of those details.
+- The worker owns the exact UI paths (线索列表 search → 更多/查看 → 联系人信息, 联系人搜索/填充联系人/填充并退出, 外贸资讯宝/找客户 → 采购商 rows only → click a similar-named candidate → 企业概况 → compare 官网 → 加入CRM), the top-up threshold check (fewer than 5 contacts → fill), the export handling, and screenshots — keep this orchestrator free of those details.
 - If the worker is unavailable, tell the user the plugin's agent must be installed; do not fall back to driving the browser here.
