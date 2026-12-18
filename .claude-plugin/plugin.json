@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin.json",
+  "name": "mskit-topease",
+  "displayName": "TopeaseKit",
+  "description": "Foreign-trade customer development toolkit for fastener exporters: buyer sourcing, company checks, outreach letters, workbench data entry and follow-ups.",
+  "version": "0.1.0",
+  "author": {
+    "name": "MS&Kit",
+    "url": "https://github.com/claude-plugins-mskit"
+  },
+  "homepage": "https://github.com/claude-plugins-mskit/claude-plugins-mskit-topease",
+  "repository": "https://github.com/claude-plugins-mskit/claude-plugins-mskit-topease",
+  "license": "MIT",
+  "icon": "./assets/icon.png",
+  "keywords": ["foreign-trade", "fasteners", "crm", "outreach"]
+}

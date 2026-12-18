@@ -1,0 +1,126 @@
+---
+name: mskit-topease-search-contact
+description: Find and retrieve customer contacts from Topease CRM for one or many companies. Use when the user asks for the contacts of a customer, wants to look up/fill/export contacts by company name, or wants a contact list from Topease. This skill is the orchestrator — it parses the company list, gates the plan on confirmation, delegates browser work (CRM membership check, contact fill, export) to the mskit-topease-contact-worker subagent in an isolated context, then imports the exported spreadsheet into the main session for processing.
+---
+
+# Customer Contact Lookup (orchestrator)
+
+Find customer contacts in Topease CRM for a supplied list of companies. This skill **orchestrates only** — it never drives the browser. All browser work (which produces large screenshots/DOM and would bloat this conversation) is delegated to the **`mskit-topease:mskit-topease-contact-worker`** subagent, which runs in an isolated context and handles one or many companies per call. This skill parses the list, builds a plan, gates it on confirmation, delegates execution, and then **imports the exported spreadsheet into this main session** so the contacts can be processed here.
+
+## Profile Gate (hard gate)
+
+Before any work, verify the user's own company profile via the workbench MCP (App Data `user-profile`, raw). Valid = real company identity and products present; missing/empty/template = not valid. If MCP is unavailable or the profile is invalid, **refuse to work**, ask for company introduction / product catalogue / website materials, and do not touch Topease. This gate overrides the rest of this skill.
+
+## Two kinds of customers (core logic)
+
+Customers fall into two groups, and the flow depends on which one a company is in:
+
+1. **Already in Topease CRM** — go straight to viewing/exporting its contacts (and filling them if empty).
+2. **Not in Topease CRM** — first add it to CRM from 外贸资讯宝 → 找客户, then follow the already-in-CRM flow.
+3. **Not in Topease at all** (`not-found`) — the company exists in neither CRM 线索列表 nor 外贸资讯宝/找客户 (no exact-name match). The worker **hard-stops** on these (no relaxed keywords, no lookalike companies added). **THIS session — not the worker — adds them to the workbench 「无法补全」 folder via MCP.** No contact export is possible for them.
+
+The worker decides membership by searching the company name in 线索列表 — the same search used by the state skill. Do not assume membership either way.
+
+## Browser choice (passed to the worker, not driven here)
+
+Derive the browser from the user's request: `edge` (default) or `chrome`. If explicitly named, pass it; otherwise pass `null` (worker defaults to Edge). Do not open or inspect a browser in this context — the worker reuses a signed-in tab, launches with code if needed, and falls back per its rules. It reports which browser it used.
+
+## Hard Rules (orchestrator)
+
+1. **No browser work here.** Never navigate, click, screenshot, or read a Topease page in this context — delegate to the worker.
+2. **Confirm before writes.** Adding a company to CRM and 填充联系人 modify CRM data. Present the plan and get **explicit confirmation** before the write phase. A pure lookup/export plan can proceed on the user's original request without a second confirmation.
+3. **Batch many records per call.** Pass all companies in one worker call (split into ~10-record batches only for very large lists). Never spawn one subagent per company.
+4. **The export file comes back to THIS session.** The worker reports the downloaded file path; import it here (read the spreadsheet with the sheet tooling / spreadsheet MCP) and process it for the user.
+5. **Honest reconciliation.** Use the worker's returned JSON verbatim; a company without a real export path is never reported as exported.
+6. **`not-found` → THIS session adds it to the workbench 「无法补全」 folder.** The worker never touches workbench folders; never relax a company name or add a lookalike company to CRM to avoid a `not-found`. Resolve the customer's workbench 索引号 (query-customers by company name), then add to folder `无法补全` (folderId 16) via `add-customers-to-folder` — idempotent, safe to retry. Do this in Phase 5; tell the user which companies were filed there.
+
+## Input
+
+- **One or many company names** (list, spreadsheet, or pasted text). Optional: 公司网址 for disambiguation.
+- **Intent** per company: `lookup` (default — find & export existing contacts) or `fill` (also fill contacts when the company has none). If the user just says "find contacts", infer `fill` so empty companies are not silently skipped — but reflect this in the plan shown for confirmation.
+
+## Working directory
+
+`<cwd>/topease-contacts/` — worker stores screenshots here; downloaded spreadsheets stay in the browser's default download directory (path reported back). Create the working directory with a shell command if needed.
+
+## Workflow
+
+```
+Phase 0  Profile gate (here)
+Phase 1  Parse & normalize the company list (here)
+Phase 2  Delegate LOOKUP to worker → CRM membership + contact status per company
+Phase 3  Build plan → show → confirm if writes are needed (here)
+Phase 4  Delegate EXECUTE to worker → add-to-CRM / fill / export → file paths
+Phase 5  Import spreadsheets + file `not-found` companies into 「无法补全」 (here)
+```
+
+### Phase 1 — Parse the list
+
+Normalize/dedup company names, attach any 公司网址, present the count and first rows. Resolve browser value (`edge`/`chrome`/null) and intent (`lookup`/`fill`). Do not touch Topease yet.
+
+### Phase 2 — Delegate lookup (read-only)
+
+Spawn **`mskit-topease:mskit-topease-contact-worker`** with `task: lookup`:
+
+```json
+{
+  "browser": null,
+  "records": [
+    {"company": "MARK CLASSIC INC", "website": "https://tcreek.com/", "task": "lookup"}
+  ]
+}
+```
+
+The worker searches each company in 线索列表, reports whether it is already in CRM (`inCrm`), whether contacts exist (`outcome` incl. `no-contacts`), and can export contacts that already exist. This phase does **not** add companies or fill contacts. Use its output to classify each company into: already-in-CRM-with-contacts / already-in-CRM-empty / not-in-CRM / undecided.
+
+### Phase 3 — Plan and confirm
+
+Show a per-company plan derived from Phase 2:
+
+- already-in-CRM + contacts → export only (no write)
+- already-in-CRM + no contacts → 联系人搜索 → 填充联系人 → 填充并退出 → export (write: filling)
+- not-in-CRM → 外贸资讯宝 → 找客户 → 加入CRM → then the above (write: adding + maybe filling)
+- not-found → no contact work possible; will be filed into the workbench 「无法补全」 folder in Phase 5 (write: workbench folder only, no browser)
+- undecided → skip and report
+
+If any company needs a write (add-to-CRM or fill), wait for **explicit** confirmation before Phase 4. If the plan is export-only, proceed on the user's request. Do not proceed on silence when writes are involved.
+
+### Phase 4 — Delegate execute (after confirmation if needed)
+
+Spawn the same worker again with the resolved tasks:
+
+```json
+{
+  "browser": null,
+  "records": [
+    {"company": "ACME LTD", "task": "fill"}
+  ]
+}
+```
+
+Pass only the companies and actions from the confirmed plan. For very large lists, split into batches of ~10 and run sequentially, reporting progress. The worker returns per-company `{company, inCrm, outcome, source, contactCount, exportFile, detail, screenshot}`. Relay which browser it used. If the worker fails entirely (no browser / logged out), stop and tell the user — do not attempt browser work here.
+
+### Phase 5 — Import and process the spreadsheet
+
+For each worker result with an `exportFile` path:
+
+1. Read the spreadsheet in THIS session using the available sheet tool / spreadsheet MCP (path is an absolute local file path, possibly on Windows e.g. `C:/Users/<user>/Downloads/<file>.xlsx`).
+2. Present the contacts to the user: company, contact count, and a table of name / title / email / phone / social / location as available.
+3. Combine across companies into one consolidated view when the user asked for a combined list; deduplicate by email where sensible and say so.
+4. Honestly list companies with `no-contacts`, `not-found`, `undecided`, or `failed` (include screenshot paths) — never fill gaps with invented data.
+
+### Filing `not-found` companies into 「无法补全」 (in THIS session, via MCP)
+
+For each worker result with `outcome: "not-found"`:
+
+1. Resolve the customer's workbench 索引号: `query-customers` with the company name. Prefer an exact company-name match; if none / multiple, report and do not file rather than guessing.
+2. Add to the folder: `add-customers-to-folder` with `folderId: 16` (name 「无法补全」) and the 索引号(s). This tool is idempotent (existing links are skipped, noIntent customers skipped) — a company already in the folder is not a failure.
+3. Tell the user which companies were filed into 「无法补全」 and which could not be resolved. This is the terminal action for `not-found` — there is no contact export for them.
+4. Do not attempt any of this inside the worker; it has no workbench-folder access.
+
+Then reconcile: input companies N → in CRM K → exported E → filled F → added A → filed-not-found X → failed/undecided U. Numbers must add up; report mismatches rather than smoothing them over.
+
+## Notes
+
+- The worker owns the exact UI paths (线索列表 search → 更多/查看 → 联系人信息, 联系人搜索/填充联系人/填充并退出, 外贸资讯宝/找客户/加入CRM), the export handling, and screenshots — keep this orchestrator free of those details.
+- If the worker is unavailable, tell the user the plugin's agent must be installed; do not fall back to driving the browser here.

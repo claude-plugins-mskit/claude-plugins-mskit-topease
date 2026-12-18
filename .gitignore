@@ -1,0 +1,14 @@
+# Local Claude Code settings
+.claude/settings.local.json
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+*.swp
+
+# Dependencies and logs
+node_modules/
+*.log
+
+# WorkBuddy project data (memory, session state) — not part of the plugin
+.workbuddy/
