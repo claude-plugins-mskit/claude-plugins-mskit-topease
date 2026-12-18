@@ -3,7 +3,7 @@
   "name": "mskit-topease",
   "displayName": "TopeaseKit",
   "description": "Foreign-trade customer development toolkit for fastener exporters: buyer sourcing, company checks, outreach letters, workbench data entry and follow-ups.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "MS&Kit",
     "url": "https://github.com/claude-plugins-mskit"
