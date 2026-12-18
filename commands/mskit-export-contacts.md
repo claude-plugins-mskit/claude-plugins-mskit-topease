@@ -33,7 +33,7 @@ Supported: **Microsoft Edge** (default) and **Google Chrome**. Use the user's re
 
 ### Step 1 — Navigate and find the company
 1. Reuse a signed-in et.topease.net tab, else open https://topease.net → 「登录E平台」 → top nav 「CRM」 → left sidebar 「线索」 → 「线索列表」.
-2. Top-right search box placeholder: 「请输入线索标题、客户公司、联系人、联系人职位、公司网址、邮箱、电话、社媒、客户编号进行检索」. **Clear any stale value first**, type the company name, press Enter.
+2. Top-right search box placeholder: 「请输入线索标题、客户公司、联系人、联系人职位、公司网址、邮箱、电话、社媒、客户编号进行检索」. **Clear any stale value first**, then type the **full company name as one verbatim string — no tokenizing/splitting into words, no partial keywords** — and press Enter.
 3. Read matches (columns: # / 线索标题 / 客户公司 / 客户等级 / 合作状态 / 公司标签 / 公司网址 / 公司社媒 / 操作).
    - Exact company match, single row → continue to Step 2.
    - Multiple/ambiguous → if the target 公司网址 is known, use the 公司网址 column to pick the matching row; otherwise list the candidates and ask the user; do not guess.
@@ -42,7 +42,7 @@ Supported: **Microsoft Edge** (default) and **Google Chrome**. Use the user's re
 ### Step 1b — Not in CRM: verify similar-named candidates by official website
 1. Top navigation: click 「外贸资讯宝」 → left sidebar 「找客户」.
 2. **Select country FIRST:** at the top-left of the search panel click 「全部国家」 → in the 「选择国家/地区」 modal use the top-right 「输入国家名称查找」 input to find and select the target country (e.g. `澳大利亚`, possibly under 大洋洲). Confirm the top-left label changed from 全部国家 to the chosen country. If the country is unknown, leave 全部国家 and say so — do not guess.
-3. In the right-side 「公司名称」 box type the **exact** company name and click 「查询」. Do not relax to a shorter keyword.
+3. In the right-side 「公司名称」 box type the **full company name as ONE verbatim string — do NOT tokenize/split it into words, do NOT search word fragments, do NOT shorten to a partial keyword** — then click 「查询」. Splitting the name is what surfaces unrelated lookalikes.
 4. **Buyer tab only:** the result area has tabs 采购商 / 供应商 / 从中国采购 / 二级采购商 / 商业企业 / 社交媒体企业 / 海外展会企业 / 广交会采购商 / KYC报告. Click and stay on **「采购商」** — only its list is in scope; 供应商/other tabs are ignored. This is the TAB, not the row tags (a row may show both 采购商 and 供应商 tags).
 5. **Exact-name match in the 采购商 tab** → click 「加入CRM」 on that row, wait for the added confirmation, then return to CRM → 线索列表, search again, and continue from Step 2.
 6. **No exact name, but similar names in the 采购商 tab** → do NOT exclude them and do NOT stop yet. For each similar-named row:

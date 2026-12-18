@@ -76,7 +76,7 @@ Supported browsers: **Microsoft Edge** (default) and **Google Chrome**. Always d
 Setup: reuse an open signed-in et.topease.net tab; if none, open https://topease.net
        → 「登录E平台」 → top nav 4th item 「CRM」.
 1. Left sidebar: expand 「线索」 → click 「线索列表」 (NOT 「线索联系人」, which has no 合作状态 column).
-2. Top-right search box: CLEAR the previous value first, then type the company name (or companyNo) and press Enter.
+2. Top-right search box: CLEAR the previous value first, then type the **full company name as one verbatim string — no tokenizing/splitting into words, no partial keywords** (or the companyNo) and press Enter.
    Placeholder: 「请输入线索标题、客户公司、联系人、联系人职位、公司网址、邮箱、电话、社媒、客户编号进行检索」
 3. Read matches from the table row directly (columns: # / 线索标题 / 客户公司 / 客户等级 / 合作状态 / 公司标签 / 公司网址 / 公司社媒 / 操作).
    → current 合作状态 is visible here; no need to open 编辑 just to read it.

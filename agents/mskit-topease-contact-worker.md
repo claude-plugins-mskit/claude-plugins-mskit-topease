@@ -21,7 +21,10 @@ The parent passes a task message containing a JSON block:
 
 - `browser`: optional explicit choice; `null`/absent → default Edge. See Browser selection.
 - `minContacts`: top-up threshold; absent → **5**. A company with fewer contacts than this is considered sparse and should be topped up.
-- `records`: 1..N items. Required: `company`. Optional: `website` (the target company's official website — **required for lookalike disambiguation in Path D**: a similar-named candidate whose 企业概况 official website matches this URL is treated as the same company), `country` (target country for the 找客户 country selector, e.g. `澳大利亚` / `Australia` — select it BEFORE searching; if absent, infer from company profile/address if reliable, otherwise leave 全部国家 and say so in `detail`), `task`.
+- `records`: 1..N items. Required: `company` (the **full company name as one string** — never tokenized/split; type it verbatim into search boxes), `country` (optional), `website` (optional), `task`.
+  - `website`: the target company's official website — **required for lookalike disambiguation in Path D**; a similar-named candidate whose 企业概况 official website matches this URL is treated as the same company.
+  - `country`: target country for the 找客户 country selector, e.g. `澳大利亚` / `Australia` — select it BEFORE searching; if absent, infer from company profile/address if reliable, otherwise leave 全部国家 and say so in `detail`.
+  - **Company-name input rule (applies to EVERY search box):** enter the full company name as a single verbatim string — do NOT tokenize/split it into words, do NOT search individual word fragments, and do NOT shorten it to a partial keyword. Typing split terms is what surfaces unrelated near-matches (e.g. `Biston` → `BISTON OY`, `AKO TEJARAT BISTON`).
   - `task` = `lookup` (default): find the company, count its contacts, export whatever exists. **Read-only** — do NOT fill here; instead report `contactCount` and `needsTopUp` (true when count < minContacts) so the parent can plan a fill.
   - `task` = `fill`: find the company; if its contact count is **below minContacts** (including zero), run the 联系人搜索 fill flow before exporting; if count >= minContacts, just export.
 - Missing/invalid `company` → mark that record `undecided`, continue with the rest.
@@ -91,7 +94,7 @@ Supported browsers: **Microsoft Edge** (default) and **Google Chrome**. Drive th
 
 1. Secure navigation: reuse a signed-in et.topease.net tab; else open https://topease.net → 「登录E平台」 → top nav 4th item 「CRM」.
 2. Left sidebar: expand 「线索」 → click 「线索列表」 (NOT 线索联系人).
-3. Top-right search box: CLEAR stale value first, type the company name, press Enter. Placeholder: 「请输入线索标题、客户公司、联系人、联系人职位、公司网址、邮箱、电话、社媒、客户编号进行检索」. The box also accepts 客户编号.
+3. Top-right search box: CLEAR stale value first, type the **full company name as one verbatim string — no tokenizing/splitting, no partial keywords** — then press Enter. Placeholder: 「请输入线索标题、客户公司、联系人、联系人职位、公司网址、邮箱、电话、社媒、客户编号进行检索」. The box also accepts 客户编号.
 4. Read matches from the table (columns: # / 线索标题 / 客户公司 / 客户等级 / 合作状态 / 公司标签 / 公司网址 / 公司社媒 / 操作).
    - **Found (unique row)** → company is already in CRM. Set `inCrm=true`, go to Path B.
    - **Not found** → company is NOT in CRM. Set `inCrm=false`, go to Path D (add from 外贸资讯宝), then come back to Path B.
@@ -132,7 +135,7 @@ From Path B step 2 when N >= minContacts: in the 「联系人信息」 tab, chec
 2. Left sidebar of that module: click 「找客户」 (items: AI数字业务员 / 找客户 / 查交易 / 看市场 / BI深度分析 / 市场研究报告).
 3. **Select the country FIRST, before searching.** At the **top-left of the search panel** click 「全部国家」 (country dropdown) → the 「选择国家/地区」 modal opens. In the modal's **top-right** input 「输入国家名称查找」 type the target country name (from the record's `country`, e.g. `澳大利亚` / `Australia`) and select the matching country (it may appear under a region group such as 大洋洲 → 澳大利亚). Close the modal and confirm the top-left label now shows the chosen country instead of 全部国家.
    - If `country` was not supplied and cannot be reliably inferred, leave 全部国家 and say so in `detail`. Do NOT guess a country.
-4. Under 公司名称 (the right-side company-name box), type the **exact** company name and click 「查询」. Do not relax it to a shorter keyword to "find something" — that produces unrelated near-matches (e.g. `Biston` → `BISTON OY`, `AKO TEJARAT BISTON`).
+4. Under 公司名称 (the right-side company-name box), type the **full company name as ONE verbatim string — do NOT tokenize/split it into words, do NOT search word fragments, do NOT shorten to a partial keyword** — then click 「查询」. Splitting the name is what produces unrelated near-matches (e.g. `Biston` → `BISTON OY`, `AKO TEJARAT BISTON`).
 5. **Buyer tab only.** The result area has type tabs: 采购商 / 供应商 / 从中国采购 / 二级采购商 / 商业企业 / 社交媒体企业 / 海外展会企业 / 广交会采购商 / KYC报告. Click and stay on the **「采购商」 tab** — only its result list is in scope. 供应商 and all other tabs are ignored, even if a row there has a 采购商 tag. (This is a TAB selection, not the row tags; a row may show both 采购商 and 供应商 tags — the tab is decisive.)
 6. **Exact name match present in the 采购商 tab list** → click 「加入CRM」 on that row only. Wait for confirmation that it was added, then go to step 9.
 7. **No exact-name match, but similar-name candidates in the 采购商 tab list** → DO NOT exclude them outright and DO NOT stop yet. For each similar-named row, verify by official website:

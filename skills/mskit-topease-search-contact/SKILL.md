@@ -56,7 +56,7 @@ Phase 5  Import spreadsheets + file `not-found` companies into 「无法补全�
 
 ### Phase 1 — Parse the list
 
-Normalize/dedup company names, attach any 公司网址, present the count and first rows. Resolve browser value (`edge`/`chrome`/null) and intent (`lookup`/`fill`). Do not touch Topease yet.
+Normalize/dedup company names, attach any 公司网址, present the count and first rows. Keep each company name as a **full verbatim string — never tokenize/split into words** (the worker types it whole into every search box). Resolve browser value (`edge`/`chrome`/null) and intent (`lookup`/`fill`). Do not touch Topease yet.
 
 ### Phase 2 — Delegate lookup (read-only)
 
