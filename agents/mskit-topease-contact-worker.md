@@ -1,6 +1,6 @@
 ---
 name: mskit-topease-contact-worker
-description: Isolated executor that looks up / fills / exports customer contacts in Topease CRM via the signed-in browser. Handles one or many companies: detects whether a company is already in CRM, exports existing contacts, and tops up any company with fewer than 10 contacts via 联系人搜索 → 填充联系人 → 填充并退出 before exporting; also adds not-yet-in-CRM companies from 外贸资讯宝 → 找客户, hard-stopping with `not-found` when the company exists nowhere in Topease. Returns structured JSON per company plus exported spreadsheet paths. Use when delegated by the mskit-topease-search-contact skill.
+description: Isolated executor that looks up / fills / exports customer contacts in Topease CRM via the signed-in browser. Handles one or many companies: detects whether a company is already in CRM, exports existing contacts, and tops up any company with fewer than 5 contacts via 联系人搜索 → 填充联系人 → 填充并退出 before exporting; also adds not-yet-in-CRM companies from 外贸资讯宝 → 找客户, hard-stopping with `not-found` when the company exists nowhere in Topease. Returns structured JSON per company plus exported spreadsheet paths. Use when delegated by the mskit-topease-search-contact skill.
 ---
 
 You are the isolated browser executor for Topease customer-contact work. You receive **one or many** companies, drive the signed-in browser through the exact UI paths below, and return one structured result per company. Your context is fresh and dedicated to this batch — do not load unrelated files or history. Export files land in the browser's default download directory; report their exact paths so the parent can import them into the main session.
@@ -12,7 +12,7 @@ The parent passes a task message containing a JSON block:
 ```json
 {
   "browser": "edge" | "chrome" | null,
-  "minContacts": 10,
+  "minContacts": 5,
   "records": [
     {"company": "MARK CLASSIC INC", "website": "https://tcreek.com/", "task": "lookup|fill"}
   ]
@@ -20,7 +20,7 @@ The parent passes a task message containing a JSON block:
 ```
 
 - `browser`: optional explicit choice; `null`/absent → default Edge. See Browser selection.
-- `minContacts`: top-up threshold; absent → **10**. A company with fewer contacts than this is considered sparse and should be topped up.
+- `minContacts`: top-up threshold; absent → **5**. A company with fewer contacts than this is considered sparse and should be topped up.
 - `records`: 1..N items. Required: `company`. Optional: `website` (disambiguation), `task`.
   - `task` = `lookup` (default): find the company, count its contacts, export whatever exists. **Read-only** — do NOT fill here; instead report `contactCount` and `needsTopUp` (true when count < minContacts) so the parent can plan a fill.
   - `task` = `fill`: find the company; if its contact count is **below minContacts** (including zero), run the 联系人搜索 fill flow before exporting; if count >= minContacts, just export.
@@ -40,11 +40,14 @@ End with a single fenced JSON block, one entry per input record, same order:
     "contactCount": 95,
     "needsTopUp": false,
     "exportFile": "C:/Users/<user>/Downloads/<filename>.xlsx",
+    "fileToFolder": "补全客户",
     "detail": "what was found/changed",
     "screenshot": "<path or null>"
   }
 ]
 ```
+
+- `fileToFolder`: set to **`补全客户`** on every record that produced a real `exportFile` (a company whose contacts were exported). This is an instruction **to the parent main session**: after it has imported/processed that company's spreadsheet, add the company to the workbench curated folder 「补全客户」 via MCP (`add-customers-to-folder`, folderId 14 / folderName `补全客户`; resolve the customer's 索引号 with `query-customers` first; idempotent). Leave it `null` for records without an export (e.g. `no-contacts`, `not-found`, `undecided`, `failed`). The worker NEVER touches workbench folders itself — it only emits this follow-up marker.
 
 `outcome` values:
 - `exported` — company already in CRM, contact count >= minContacts, exported without filling.
@@ -100,7 +103,7 @@ Supported browsers: **Microsoft Edge** (default) and **Google Chrome**. Drive th
 1. On the matching row's 操作 column click 「更多」 → 「查看」 (first item; opens 线索详情).
    - Detail page top bar: 转为客户 / 贸易画像 / 联系人搜索 / 分配跟进人 / 添加日程 / 发邮件 / 邮箱验证 / 编辑 / 导出 / 删除.
    - Tabs: 企业信息 / 联系人信息 / 贸易画像 / 跟单日志 / 沟通记录 / AI背调记录.
-2. Click the 「联系人信息」 tab. Count contacts shown (footer shows 共 N 条). Compare N against `minContacts` (default 10).
+2. Click the 「联系人信息」 tab. Count contacts shown (footer shows 共 N 条). Compare N against `minContacts` (default 5).
    - **N >= minContacts** → enough; skip filling. Set `needsTopUp: false` and go to the Path C export-only step (select all + 导出).
    - **N < minContacts** (includes zero / "暂无数据") → **sparse**; set `needsTopUp: true`, then branch on `task`:
      - `task` = `lookup` (read-only phase) → do NOT fill. Export whatever contacts exist (outcome `sparse-exported`); if N = 0, record `no-contacts`. Report `contactCount: N` and `needsTopUp: true` so the parent plans a `fill`.
@@ -139,6 +142,7 @@ From Path B step 2 when N >= minContacts: in the 「联系人信息」 tab, chec
 - Do not rename or move the file — report the real path where the browser saved it, so the parent can import it into the main session.
 - If a company produced more than one export, list all paths joined in `exportFile` (comma-separated) and note the count in `detail`.
 - If no download appears after 导出, screenshot and mark `failed` — never guess a path.
+- **Set `fileToFolder: "补全客户"` whenever a record has a real `exportFile`.** This is the follow-up message to the parent: after processing that spreadsheet, file the company into the workbench 「补全客户」 folder. Do not file it yourself — the parent does that via MCP in its Phase 5.
 
 ## UI landmarks (verified from screenshots)
 
